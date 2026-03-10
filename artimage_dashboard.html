@@ -1,0 +1,1461 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ArtImage — Аналитический Дашборд</title>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@300;400;600;700&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<style>
+  :root {
+    --bg: #080c14;
+    --surface: #0d1424;
+    --surface2: #121929;
+    --border: rgba(201,168,76,0.15);
+    --gold: #c9a84c;
+    --gold-light: #e8c97a;
+    --gold-dim: rgba(201,168,76,0.12);
+    --violet: #7c3aed;
+    --violet-light: #a78bfa;
+    --violet-dim: rgba(124,58,237,0.12);
+    --text: #e8e0d0;
+    --text-muted: #7a7568;
+    --text-dim: #4a4540;
+    --red: #ef4444;
+    --green: #22c55e;
+    --amber: #f59e0b;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  html { scroll-behavior: smooth; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'DM Sans', sans-serif;
+    font-size: 14px;
+    line-height: 1.6;
+    overflow-x: hidden;
+  }
+
+  /* noise overlay */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.04'/%3E%3C/svg%3E");
+    pointer-events: none;
+    z-index: 0;
+    opacity: 0.4;
+  }
+
+  /* ---- HEADER ---- */
+  .header {
+    position: relative;
+    padding: 56px 48px 40px;
+    border-bottom: 1px solid var(--border);
+    overflow: hidden;
+  }
+
+  .header::after {
+    content: '';
+    position: absolute;
+    top: -120px; right: -80px;
+    width: 500px; height: 500px;
+    background: radial-gradient(circle, rgba(124,58,237,0.18) 0%, transparent 70%);
+    pointer-events: none;
+  }
+
+  .header-label {
+    font-family: 'DM Sans', sans-serif;
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--gold);
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .header-label::before {
+    content: '';
+    display: block;
+    width: 32px;
+    height: 1px;
+    background: var(--gold);
+  }
+
+  .header h1 {
+    font-family: 'Cormorant Garamond', serif;
+    font-size: clamp(36px, 5vw, 64px);
+    font-weight: 300;
+    letter-spacing: -0.02em;
+    line-height: 1.1;
+    color: var(--text);
+  }
+
+  .header h1 em {
+    font-style: italic;
+    color: var(--gold-light);
+  }
+
+  .header-meta {
+    display: flex;
+    gap: 32px;
+    margin-top: 24px;
+    flex-wrap: wrap;
+  }
+
+  .header-meta-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+
+  .header-meta-item strong {
+    color: var(--text);
+    font-weight: 500;
+  }
+
+  .dot {
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: var(--gold);
+    flex-shrink: 0;
+  }
+
+  /* ---- NAV ---- */
+  .nav {
+    display: flex;
+    gap: 0;
+    padding: 0 48px;
+    border-bottom: 1px solid var(--border);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .nav::-webkit-scrollbar { display: none; }
+
+  .nav-btn {
+    padding: 16px 20px;
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    background: none;
+    border: none;
+    border-bottom: 2px solid transparent;
+    cursor: pointer;
+    transition: all 0.2s;
+    white-space: nowrap;
+    font-family: 'DM Sans', sans-serif;
+  }
+
+  .nav-btn:hover { color: var(--text); }
+  .nav-btn.active {
+    color: var(--gold);
+    border-bottom-color: var(--gold);
+  }
+
+  /* ---- MAIN ---- */
+  .main { padding: 40px 48px 80px; max-width: 1600px; }
+
+  section { display: none; animation: fadeUp 0.4s ease; }
+  section.active { display: block; }
+
+  @keyframes fadeUp {
+    from { opacity: 0; transform: translateY(16px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  /* ---- SECTION TITLE ---- */
+  .section-title {
+    font-family: 'Cormorant Garamond', serif;
+    font-size: 28px;
+    font-weight: 400;
+    letter-spacing: -0.01em;
+    margin-bottom: 8px;
+  }
+
+  .section-desc {
+    font-size: 13px;
+    color: var(--text-muted);
+    margin-bottom: 32px;
+  }
+
+  /* ---- KPI CARDS ---- */
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 16px;
+    margin-bottom: 48px;
+  }
+
+  .kpi-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 24px;
+    position: relative;
+    overflow: hidden;
+    transition: transform 0.2s, border-color 0.2s;
+    animation: fadeUp 0.4s ease both;
+  }
+
+  .kpi-card:hover {
+    transform: translateY(-2px);
+    border-color: rgba(201,168,76,0.3);
+  }
+
+  .kpi-card::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(135deg, var(--gold-dim), transparent);
+    pointer-events: none;
+  }
+
+  .kpi-card:nth-child(2)::before { background: linear-gradient(135deg, var(--violet-dim), transparent); }
+  .kpi-card:nth-child(3)::before { background: linear-gradient(135deg, rgba(34,197,94,0.08), transparent); }
+  .kpi-card:nth-child(4)::before { background: linear-gradient(135deg, rgba(239,68,68,0.08), transparent); }
+  .kpi-card:nth-child(5)::before { background: linear-gradient(135deg, var(--gold-dim), transparent); }
+
+  .kpi-label {
+    font-size: 11px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    margin-bottom: 12px;
+  }
+
+  .kpi-value {
+    font-family: 'Cormorant Garamond', serif;
+    font-size: 42px;
+    font-weight: 600;
+    line-height: 1;
+    color: var(--gold-light);
+    margin-bottom: 6px;
+  }
+
+  .kpi-card:nth-child(2) .kpi-value { color: var(--violet-light); }
+  .kpi-card:nth-child(3) .kpi-value { color: #4ade80; }
+  .kpi-card:nth-child(4) .kpi-value { color: #fb923c; }
+
+  .kpi-sub {
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+
+  /* ---- CHARTS ---- */
+  .charts-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 24px;
+    margin-bottom: 32px;
+  }
+
+  @media (max-width: 900px) {
+    .charts-row { grid-template-columns: 1fr; }
+    .main { padding: 24px 20px 60px; }
+    .header { padding: 32px 20px 28px; }
+    .nav { padding: 0 20px; }
+  }
+
+  .chart-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 28px;
+    animation: fadeUp 0.5s ease both;
+  }
+
+  .chart-title {
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--gold);
+    margin-bottom: 4px;
+  }
+
+  .chart-sub {
+    font-size: 12px;
+    color: var(--text-muted);
+    margin-bottom: 20px;
+  }
+
+  .chart-wrap { position: relative; height: 260px; }
+
+  /* ---- TABLE ---- */
+  .table-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+    animation: fadeUp 0.5s ease both;
+  }
+
+  .table-header {
+    padding: 20px 24px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+
+  thead th {
+    padding: 14px 20px;
+    text-align: left;
+    font-size: 11px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    border-bottom: 1px solid var(--border);
+    font-weight: 500;
+  }
+
+  tbody tr {
+    border-bottom: 1px solid rgba(201,168,76,0.06);
+    transition: background 0.15s;
+  }
+
+  tbody tr:last-child { border-bottom: none; }
+  tbody tr:hover { background: var(--gold-dim); }
+
+  tbody td {
+    padding: 14px 20px;
+    font-size: 13px;
+  }
+
+  .highlight-row td { color: var(--gold-light); }
+  .highlight-row { background: rgba(201,168,76,0.05); }
+
+  /* ---- BADGE ---- */
+  .badge {
+    display: inline-block;
+    padding: 3px 10px;
+    border-radius: 20px;
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.04em;
+  }
+
+  .badge-gold { background: rgba(201,168,76,0.15); color: var(--gold-light); border: 1px solid rgba(201,168,76,0.3); }
+  .badge-green { background: rgba(34,197,94,0.12); color: #4ade80; border: 1px solid rgba(34,197,94,0.25); }
+  .badge-violet { background: rgba(124,58,237,0.15); color: var(--violet-light); border: 1px solid rgba(124,58,237,0.3); }
+  .badge-red { background: rgba(239,68,68,0.12); color: #f87171; border: 1px solid rgba(239,68,68,0.25); }
+  .badge-amber { background: rgba(245,158,11,0.12); color: #fbbf24; border: 1px solid rgba(245,158,11,0.25); }
+
+  /* ---- SWOT ---- */
+  .swot-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    animation: fadeUp 0.4s ease;
+  }
+
+  .swot-cell {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 28px;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .swot-cell::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 3px;
+  }
+
+  .swot-cell.s::before { background: linear-gradient(90deg, #4ade80, #22c55e); }
+  .swot-cell.w::before { background: linear-gradient(90deg, #f87171, #ef4444); }
+  .swot-cell.o::before { background: linear-gradient(90deg, var(--gold), var(--gold-light)); }
+  .swot-cell.t::before { background: linear-gradient(90deg, var(--violet-light), var(--violet)); }
+
+  .swot-label {
+    font-family: 'Cormorant Garamond', serif;
+    font-size: 22px;
+    font-weight: 600;
+    margin-bottom: 4px;
+  }
+
+  .swot-cell.s .swot-label { color: #4ade80; }
+  .swot-cell.w .swot-label { color: #f87171; }
+  .swot-cell.o .swot-label { color: var(--gold-light); }
+  .swot-cell.t .swot-label { color: var(--violet-light); }
+
+  .swot-sublabel {
+    font-size: 11px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    margin-bottom: 20px;
+  }
+
+  .swot-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    margin-bottom: 12px;
+    font-size: 13px;
+    color: var(--text);
+  }
+
+  .swot-item:last-child { margin-bottom: 0; }
+
+  .swot-icon {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 10px;
+    flex-shrink: 0;
+    margin-top: 1px;
+  }
+
+  .swot-cell.s .swot-icon { background: rgba(34,197,94,0.15); color: #4ade80; }
+  .swot-cell.w .swot-icon { background: rgba(239,68,68,0.15); color: #f87171; }
+  .swot-cell.o .swot-icon { background: var(--gold-dim); color: var(--gold); }
+  .swot-cell.t .swot-icon { background: var(--violet-dim); color: var(--violet-light); }
+
+  /* ---- MARKETING CHANNELS ---- */
+  .channels-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: 12px;
+  }
+
+  .channel-item {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px 20px;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    transition: border-color 0.2s;
+    animation: fadeUp 0.4s ease both;
+  }
+
+  .channel-item:hover { border-color: rgba(201,168,76,0.3); }
+
+  .channel-status {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+
+  .status-active { background: #22c55e; box-shadow: 0 0 8px rgba(34,197,94,0.6); }
+  .status-probable { background: var(--amber); box-shadow: 0 0 8px rgba(245,158,11,0.6); }
+  .status-inactive { background: var(--text-dim); }
+
+  .channel-name {
+    flex: 1;
+    font-size: 13px;
+    font-weight: 500;
+  }
+
+  .channel-type {
+    font-size: 11px;
+    color: var(--text-muted);
+  }
+
+  /* ---- RECOMMENDATIONS ---- */
+  .recs-list { display: flex; flex-direction: column; gap: 12px; }
+
+  .rec-item {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 20px 24px;
+    display: flex;
+    align-items: flex-start;
+    gap: 16px;
+    transition: border-color 0.2s, transform 0.2s;
+    animation: fadeUp 0.4s ease both;
+  }
+
+  .rec-item:hover { transform: translateX(4px); border-color: rgba(201,168,76,0.3); }
+
+  .rec-priority {
+    width: 36px; height: 36px;
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    flex-shrink: 0;
+  }
+
+  .priority-high { background: rgba(239,68,68,0.15); color: #f87171; border: 1px solid rgba(239,68,68,0.3); }
+  .priority-mid { background: rgba(245,158,11,0.12); color: #fbbf24; border: 1px solid rgba(245,158,11,0.3); }
+  .priority-low { background: rgba(124,58,237,0.12); color: var(--violet-light); border: 1px solid rgba(124,58,237,0.3); }
+
+  .rec-content { flex: 1; }
+  .rec-title { font-size: 14px; font-weight: 600; margin-bottom: 4px; }
+  .rec-desc { font-size: 12px; color: var(--text-muted); }
+
+  /* ---- REVIEWS ---- */
+  .reviews-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    margin-bottom: 24px;
+  }
+
+  .review-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 24px;
+    animation: fadeUp 0.4s ease both;
+  }
+
+  .review-card.positive { border-color: rgba(34,197,94,0.2); }
+  .review-card.negative { border-color: rgba(239,68,68,0.2); }
+
+  .review-card-title {
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    margin-bottom: 16px;
+  }
+
+  .review-card.positive .review-card-title { color: #4ade80; }
+  .review-card.negative .review-card-title { color: #f87171; }
+
+  .review-point {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 10px;
+    font-size: 13px;
+  }
+
+  .review-point::before {
+    content: '→';
+    color: var(--text-dim);
+    flex-shrink: 0;
+  }
+
+  /* ---- COMPETITOR TABLE ---- */
+  .price-bar-wrap { display: flex; align-items: center; gap: 10px; }
+  .price-bar {
+    height: 6px;
+    border-radius: 3px;
+    background: linear-gradient(90deg, var(--gold), var(--gold-light));
+    min-width: 4px;
+    transition: width 0.6s ease;
+  }
+
+  .price-bar.competitor { background: linear-gradient(90deg, var(--violet), var(--violet-light)); }
+
+  /* animate cards */
+  .kpi-card:nth-child(1) { animation-delay: 0.05s; }
+  .kpi-card:nth-child(2) { animation-delay: 0.1s; }
+  .kpi-card:nth-child(3) { animation-delay: 0.15s; }
+  .kpi-card:nth-child(4) { animation-delay: 0.2s; }
+  .kpi-card:nth-child(5) { animation-delay: 0.25s; }
+
+  .channel-item:nth-child(1) { animation-delay: 0.04s; }
+  .channel-item:nth-child(2) { animation-delay: 0.08s; }
+  .channel-item:nth-child(3) { animation-delay: 0.12s; }
+  .channel-item:nth-child(4) { animation-delay: 0.16s; }
+  .channel-item:nth-child(5) { animation-delay: 0.20s; }
+  .channel-item:nth-child(6) { animation-delay: 0.24s; }
+  .channel-item:nth-child(7) { animation-delay: 0.28s; }
+  .channel-item:nth-child(8) { animation-delay: 0.32s; }
+  .channel-item:nth-child(9) { animation-delay: 0.36s; }
+  .channel-item:nth-child(10) { animation-delay: 0.40s; }
+
+  .rec-item:nth-child(1) { animation-delay: 0.05s; }
+  .rec-item:nth-child(2) { animation-delay: 0.10s; }
+  .rec-item:nth-child(3) { animation-delay: 0.15s; }
+  .rec-item:nth-child(4) { animation-delay: 0.20s; }
+  .rec-item:nth-child(5) { animation-delay: 0.25s; }
+  .rec-item:nth-child(6) { animation-delay: 0.30s; }
+  .rec-item:nth-child(7) { animation-delay: 0.35s; }
+  .rec-item:nth-child(8) { animation-delay: 0.40s; }
+
+  /* scrollbar */
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: var(--bg); }
+  ::-webkit-scrollbar-thumb { background: var(--text-dim); border-radius: 3px; }
+
+  .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+  @media (max-width: 800px) {
+    .two-col, .swot-grid, .reviews-grid { grid-template-columns: 1fr; }
+  }
+
+  .divider { height: 1px; background: var(--border); margin: 32px 0; }
+
+  .info-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 12px;
+    margin-bottom: 24px;
+  }
+
+  .info-item {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px 18px;
+    animation: fadeUp 0.4s ease both;
+  }
+
+  .info-key {
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    margin-bottom: 6px;
+  }
+
+  .info-val {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text);
+  }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div class="header-label">Аналитический дашборд · Март 2026</div>
+  <h1>Art &amp; <em>Image</em><br>Институт Репутационных Технологий</h1>
+  <div class="header-meta">
+    <div class="header-meta-item"><span class="dot"></span><strong>artimage.ru</strong></div>
+    <div class="header-meta-item"><span class="dot"></span>Москва, Сущёвская 19с4</div>
+    <div class="header-meta-item"><span class="dot"></span>Основан 1995–1996</div>
+    <div class="header-meta-item"><span class="dot"></span>(495) 787-35-00</div>
+    <div class="header-meta-item"><span class="dot"></span>info@artimage.ru</div>
+  </div>
+</div>
+
+<nav class="nav">
+  <button class="nav-btn active" onclick="show('overview', this)">Обзор</button>
+  <button class="nav-btn" onclick="show('programs', this)">Программы</button>
+  <button class="nav-btn" onclick="show('competitors', this)">Конкуренты</button>
+  <button class="nav-btn" onclick="show('marketing', this)">Маркетинг</button>
+  <button class="nav-btn" onclick="show('swot', this)">SWOT</button>
+  <button class="nav-btn" onclick="show('reviews', this)">Отзывы</button>
+  <button class="nav-btn" onclick="show('recs', this)">Рекомендации</button>
+</nav>
+
+<div class="main">
+
+  <!-- ===================== OVERVIEW ===================== -->
+  <section id="overview" class="active">
+    <div class="section-title">Ключевые показатели</div>
+    <div class="section-desc">Сводные метрики школы на основе публичных данных</div>
+
+    <div class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-label">Лет на рынке</div>
+        <div class="kpi-value">30</div>
+        <div class="kpi-sub">Основан в 1995–1996 г.</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Выпускников / год</div>
+        <div class="kpi-value">200<span style="font-size:24px">+</span></div>
+        <div class="kpi-sub">Сертифицированных специалистов</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Ценовое преимущество</div>
+        <div class="kpi-value">2.6<span style="font-size:24px">×</span></div>
+        <div class="kpi-sub">Дешевле средней цены рынка</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Базовая цена</div>
+        <div class="kpi-value">39<span style="font-size:24px">тр</span></div>
+        <div class="kpi-sub">vs ~105 000 р. в среднем по рынку</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Программ обучения</div>
+        <div class="kpi-value">8<span style="font-size:24px">+</span></div>
+        <div class="kpi-sub">Очно + Онлайн + Видеокурсы</div>
+      </div>
+    </div>
+
+    <div class="charts-row">
+      <div class="chart-card">
+        <div class="chart-title">Сравнение цен с конкурентами</div>
+        <div class="chart-sub">Базовая стоимость программ стилист-имиджмейкер (руб)</div>
+        <div class="chart-wrap">
+          <canvas id="priceChart"></canvas>
+        </div>
+      </div>
+      <div class="chart-card">
+        <div class="chart-title">Рекламные каналы</div>
+        <div class="chart-sub">Активность маркетинговых инструментов</div>
+        <div class="chart-wrap">
+          <canvas id="radarChart"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <div class="section-title" style="margin-bottom:8px">Общая информация</div>
+    <div class="section-desc">Реквизиты и технологический стек</div>
+    <div class="info-grid">
+      <div class="info-item"><div class="info-key">Тип организации</div><div class="info-val">ДПО (доп. проф. образование)</div></div>
+      <div class="info-item"><div class="info-key">Юридический тип</div><div class="info-val">ООО</div></div>
+      <div class="info-item"><div class="info-key">Формат обучения</div><div class="info-val">Очно (Москва) + Онлайн</div></div>
+      <div class="info-item"><div class="info-key">Диплом</div><div class="info-val">Гос. образец МГУКИ + ИРТ</div></div>
+      <div class="info-item"><div class="info-key">CRM система</div><div class="info-val">amoCRM</div></div>
+      <div class="info-item"><div class="info-key">Платёжная система</div><div class="info-val">YooKassa</div></div>
+      <div class="info-item"><div class="info-key">Мессенджеры</div><div class="info-val">WhatsApp / Viber / Skype</div></div>
+      <div class="info-item"><div class="info-key">TV-присутствие</div><div class="info-val">Домашний / СТС / Россия</div></div>
+      <div class="info-item"><div class="info-key">Методика</div><div class="info-val">Case Study (американская, с 1995)</div></div>
+      <div class="info-item"><div class="info-key">Требования для поступления</div><div class="info-val">Высшее / средне-специальное</div></div>
+    </div>
+  </section>
+
+  <!-- ===================== PROGRAMS ===================== -->
+  <section id="programs">
+    <div class="section-title">Программы и цены</div>
+    <div class="section-desc">Все образовательные продукты института</div>
+
+    <div class="table-card" style="margin-bottom:24px">
+      <table>
+        <thead>
+          <tr>
+            <th>Программа</th>
+            <th>Формат</th>
+            <th>Длительность</th>
+            <th>LIGHT</th>
+            <th>PRO</th>
+            <th>PREMIUM</th>
+            <th>Рассрочка</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="highlight-row">
+            <td><strong>Имиджмейкер-стилист ОНЛАЙН</strong></td>
+            <td><span class="badge badge-violet">Онлайн</span></td>
+            <td>10 месяцев</td>
+            <td><strong>39 900 р.</strong></td>
+            <td><strong>49 900 р.</strong></td>
+            <td><strong>120 000 р.</strong></td>
+            <td><span class="badge badge-green">Да</span></td>
+          </tr>
+          <tr>
+            <td>Имиджмейкер-стилист 1.0</td>
+            <td><span class="badge badge-gold">Очно</span></td>
+            <td>По запросу</td>
+            <td colspan="3" style="color:var(--text-muted)">Цена по запросу</td>
+            <td><span class="badge badge-green">Да</span></td>
+          </tr>
+          <tr>
+            <td>Стилист-имиджмейкер 2.0</td>
+            <td><span class="badge badge-gold">Очно</span></td>
+            <td>По запросу</td>
+            <td colspan="3" style="color:var(--text-muted)">Цена по запросу</td>
+            <td><span class="badge badge-green">Да</span></td>
+          </tr>
+          <tr>
+            <td>Стилист-имиджмейкер 2.0 ОНЛАЙН</td>
+            <td><span class="badge badge-violet">Онлайн</span></td>
+            <td>По запросу</td>
+            <td colspan="3" style="color:var(--text-muted)">Цена по запросу</td>
+            <td><span class="badge badge-green">Да</span></td>
+          </tr>
+          <tr>
+            <td>Консультант по стилю ОНЛАЙН</td>
+            <td><span class="badge badge-violet">Онлайн</span></td>
+            <td>По запросу</td>
+            <td colspan="3" style="color:var(--text-muted)">Цена по запросу</td>
+            <td><span class="badge badge-green">Да</span></td>
+          </tr>
+          <tr>
+            <td>Видеокурсы</td>
+            <td><span class="badge badge-violet">Онлайн</span></td>
+            <td>Самостоятельно</td>
+            <td colspan="3" style="color:var(--text-muted)">Цена по запросу</td>
+            <td><span class="badge badge-red">Нет</span></td>
+          </tr>
+          <tr>
+            <td>Мастер-классы и семинары</td>
+            <td><span class="badge badge-amber">Очно/Онлайн</span></td>
+            <td>1 день</td>
+            <td colspan="3" style="color:var(--text-muted)">Цена по запросу</td>
+            <td><span class="badge badge-red">Нет</span></td>
+          </tr>
+          <tr>
+            <td>Интенсив</td>
+            <td><span class="badge badge-amber">Очно/Онлайн</span></td>
+            <td>1 неделя</td>
+            <td colspan="3" style="color:var(--text-muted)">Цена по запросу</td>
+            <td><span class="badge badge-red">Нет</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="section-title" style="font-size:20px;margin-bottom:8px">Тарифы онлайн-программы</div>
+    <div class="section-desc">Имиджмейкер-стилист ОНЛАЙН · 10 месяцев</div>
+
+    <div class="kpi-grid" style="grid-template-columns: repeat(3, 1fr)">
+      <div class="kpi-card">
+        <div class="kpi-label">Тариф LIGHT</div>
+        <div class="kpi-value" style="font-size:36px">39 900</div>
+        <div class="kpi-sub">руб. · рассрочка доступна</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Тариф PRO</div>
+        <div class="kpi-value" style="font-size:36px;color:var(--violet-light)">49 900</div>
+        <div class="kpi-sub">руб. · рассрочка доступна</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Тариф PREMIUM</div>
+        <div class="kpi-value" style="font-size:36px;color:#fb923c">120 000</div>
+        <div class="kpi-sub">руб. · расширенный пакет</div>
+      </div>
+    </div>
+
+    <div class="divider"></div>
+    <div class="section-title" style="font-size:18px;margin-bottom:8px">Целевая аудитория</div>
+    <div class="info-grid">
+      <div class="info-item"><div class="info-key">Основной сегмент</div><div class="info-val">Женщины 25–45 лет</div></div>
+      <div class="info-item"><div class="info-key">Мотивация</div><div class="info-val">Смена профессии / повышение квалификации</div></div>
+      <div class="info-item"><div class="info-key">Требование</div><div class="info-val">Высшее или ср.-специальное образование</div></div>
+      <div class="info-item"><div class="info-key">География</div><div class="info-val">Вся Россия (дистанционно)</div></div>
+    </div>
+  </section>
+
+  <!-- ===================== COMPETITORS ===================== -->
+  <section id="competitors">
+    <div class="section-title">Конкурентный анализ</div>
+    <div class="section-desc">Сравнение ключевых игроков рынка обучения стилистов-имиджмейкеров</div>
+
+    <div class="chart-card" style="margin-bottom:24px">
+      <div class="chart-title">Сравнение цен конкурентов</div>
+      <div class="chart-sub">Базовая стоимость программ (руб) · Art & Image выделен золотым</div>
+      <div class="chart-wrap" style="height:300px">
+        <canvas id="priceChartFull"></canvas>
+      </div>
+    </div>
+
+    <div class="table-card">
+      <table>
+        <thead>
+          <tr>
+            <th>Школа</th>
+            <th>Программа</th>
+            <th>Длительность</th>
+            <th>Цена (руб)</th>
+            <th>Диплом</th>
+            <th>Формат</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="highlight-row">
+            <td><strong>Art &amp; Image ★</strong></td>
+            <td>Имиджмейкер-стилист</td>
+            <td>10 мес</td>
+            <td>
+              <div class="price-bar-wrap">
+                <div class="price-bar" style="width:27%"></div>
+                <strong>39 900</strong>
+              </div>
+            </td>
+            <td><span class="badge badge-gold">Гос. МГУКИ</span></td>
+            <td>Очно + Онлайн</td>
+          </tr>
+          <tr>
+            <td>Fashion Factory School</td>
+            <td>Стилист и Имиджмейкер</td>
+            <td>4 мес</td>
+            <td>
+              <div class="price-bar-wrap">
+                <div class="price-bar competitor" style="width:96%"></div>
+                <span>140 800</span>
+              </div>
+            </td>
+            <td><span class="badge badge-violet">Сертификат</span></td>
+            <td>Онлайн</td>
+          </tr>
+          <tr>
+            <td>ReStyle Studio</td>
+            <td>Стилист-имиджмейкер</td>
+            <td>3.5 мес</td>
+            <td>
+              <div class="price-bar-wrap">
+                <div class="price-bar competitor" style="width:78%"></div>
+                <span>113 900 <span style="color:var(--green);font-size:11px">(56 800 со скидкой)</span></span>
+              </div>
+            </td>
+            <td><span class="badge badge-violet">Сертификат</span></td>
+            <td>Онлайн</td>
+          </tr>
+          <tr>
+            <td>Нетология</td>
+            <td>Стилист-имиджмейкер</td>
+            <td>4–8 мес</td>
+            <td>
+              <div class="price-bar-wrap">
+                <div class="price-bar competitor" style="width:55%"></div>
+                <span>80 900</span>
+              </div>
+            </td>
+            <td><span class="badge badge-violet">Сертификат</span></td>
+            <td>Онлайн</td>
+          </tr>
+          <tr>
+            <td>Skillbox</td>
+            <td>Fashion-стилист</td>
+            <td>7 мес</td>
+            <td>
+              <div class="price-bar-wrap">
+                <div class="price-bar competitor" style="width:100%"></div>
+                <span>147 188</span>
+              </div>
+            </td>
+            <td><span class="badge badge-violet">Сертификат</span></td>
+            <td>Онлайн</td>
+          </tr>
+          <tr>
+            <td>Talentsy</td>
+            <td>Стилист-имиджмейкер</td>
+            <td>6 мес</td>
+            <td><span style="color:var(--text-muted)">н/д</span></td>
+            <td><span class="badge badge-violet">Сертификат</span></td>
+            <td>Онлайн</td>
+          </tr>
+          <tr>
+            <td>StyleProfi</td>
+            <td>Имиджмейкер</td>
+            <td>н/д</td>
+            <td><span style="color:var(--text-muted)">н/д</span></td>
+            <td><span class="badge badge-violet">Сертификат</span></td>
+            <td>Онлайн</td>
+          </tr>
+          <tr>
+            <td>Останкинская школа</td>
+            <td>Стилист-имиджмейкер</td>
+            <td>н/д</td>
+            <td><span style="color:var(--text-muted)">н/д</span></td>
+            <td><span class="badge badge-violet">Сертификат</span></td>
+            <td>Офлайн + Онлайн</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="divider"></div>
+    <div class="section-title" style="font-size:20px;margin-bottom:16px">Ключевые отличия Art &amp; Image</div>
+    <div class="info-grid">
+      <div class="info-item" style="border-color:rgba(201,168,76,0.3)"><div class="info-key">🏆 Государственный диплом</div><div class="info-val">Единственный с дипломом МГУКИ</div></div>
+      <div class="info-item" style="border-color:rgba(201,168,76,0.3)"><div class="info-key">💰 Цена</div><div class="info-val">В 2.6× дешевле среднего по рынку</div></div>
+      <div class="info-item" style="border-color:rgba(201,168,76,0.3)"><div class="info-key">📺 TV-преподаватели</div><div class="info-val">Домашний / СТС / Россия</div></div>
+      <div class="info-item" style="border-color:rgba(201,168,76,0.3)"><div class="info-key">🕰 История</div><div class="info-val">30 лет — старейший в нише</div></div>
+    </div>
+  </section>
+
+  <!-- ===================== MARKETING ===================== -->
+  <section id="marketing">
+    <div class="section-title">Маркетинг и реклама</div>
+    <div class="section-desc">Текущие каналы привлечения и их активность</div>
+
+    <div class="two-col" style="margin-bottom:32px">
+      <div class="chart-card">
+        <div class="chart-title">Активность каналов</div>
+        <div class="chart-sub">Радар охвата маркетинговых инструментов</div>
+        <div class="chart-wrap">
+          <canvas id="radarChartFull"></canvas>
+        </div>
+      </div>
+      <div>
+        <div class="kpi-grid" style="grid-template-columns:1fr 1fr;gap:12px">
+          <div class="kpi-card" style="padding:18px">
+            <div class="kpi-label">Активных каналов</div>
+            <div class="kpi-value" style="font-size:32px;color:#4ade80">8</div>
+            <div class="kpi-sub">из 10 проверенных</div>
+          </div>
+          <div class="kpi-card" style="padding:18px">
+            <div class="kpi-label">Вероятно активных</div>
+            <div class="kpi-value" style="font-size:32px;color:#fbbf24">1</div>
+            <div class="kpi-sub">Яндекс.Директ</div>
+          </div>
+          <div class="kpi-card" style="padding:18px">
+            <div class="kpi-label">Не подтверждено</div>
+            <div class="kpi-value" style="font-size:32px;color:#f87171">1</div>
+            <div class="kpi-sub">SMM (ВКонтакте/Instagram)</div>
+          </div>
+          <div class="kpi-card" style="padding:18px">
+            <div class="kpi-label">CRM воронка</div>
+            <div class="kpi-value" style="font-size:20px;color:#4ade80;margin-top:4px">amoCRM</div>
+            <div class="kpi-sub">Настроена и активна</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="channels-grid">
+      <div class="channel-item">
+        <div class="channel-status status-active"></div>
+        <div>
+          <div class="channel-name">SEO / Органический поиск</div>
+          <div class="channel-type">Поисковое продвижение</div>
+        </div>
+        <span class="badge badge-green">Активен</span>
+      </div>
+      <div class="channel-item">
+        <div class="channel-status status-probable"></div>
+        <div>
+          <div class="channel-name">Яндекс.Директ</div>
+          <div class="channel-type">Контекстная реклама</div>
+        </div>
+        <span class="badge badge-amber">Вероятно</span>
+      </div>
+      <div class="channel-item">
+        <div class="channel-status status-active"></div>
+        <div>
+          <div class="channel-name">Яндекс.Карты / 2GIS</div>
+          <div class="channel-type">Локальное размещение</div>
+        </div>
+        <span class="badge badge-green">Активен</span>
+      </div>
+      <div class="channel-item">
+        <div class="channel-status status-active"></div>
+        <div>
+          <div class="channel-name">amoCRM — воронка продаж</div>
+          <div class="channel-type">CRM / автоматизация</div>
+        </div>
+        <span class="badge badge-green">Активен</span>
+      </div>
+      <div class="channel-item">
+        <div class="channel-status status-active"></div>
+        <div>
+          <div class="channel-name">WhatsApp / Viber</div>
+          <div class="channel-type">Мессенджеры</div>
+        </div>
+        <span class="badge badge-green">Активен</span>
+      </div>
+      <div class="channel-item">
+        <div class="channel-status status-active"></div>
+        <div>
+          <div class="channel-name">Образовательные агрегаторы</div>
+          <div class="channel-type">ucheba.ru / bakalavr-magistr.ru</div>
+        </div>
+        <span class="badge badge-green">Активен</span>
+      </div>
+      <div class="channel-item">
+        <div class="channel-status status-active"></div>
+        <div>
+          <div class="channel-name">TV-эфиры преподавателей</div>
+          <div class="channel-type">PR — Домашний / СТС / Россия</div>
+        </div>
+        <span class="badge badge-green">Активен</span>
+      </div>
+      <div class="channel-item">
+        <div class="channel-status status-active"></div>
+        <div>
+          <div class="channel-name">Видеокурсы (контент)</div>
+          <div class="channel-type">Контент-маркетинг</div>
+        </div>
+        <span class="badge badge-green">Активен</span>
+      </div>
+      <div class="channel-item">
+        <div class="channel-status status-probable"></div>
+        <div>
+          <div class="channel-name">Email-маркетинг</div>
+          <div class="channel-type">Рассылки по базе CRM</div>
+        </div>
+        <span class="badge badge-amber">Предположительно</span>
+      </div>
+      <div class="channel-item">
+        <div class="channel-status status-inactive"></div>
+        <div>
+          <div class="channel-name">SMM — ВКонтакте / Instagram</div>
+          <div class="channel-type">Социальные сети</div>
+        </div>
+        <span class="badge badge-red">Не подтверждено</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== SWOT ===================== -->
+  <section id="swot">
+    <div class="section-title">SWOT-анализ</div>
+    <div class="section-desc">Стратегическая оценка позиции Art &amp; Image на рынке</div>
+
+    <div class="swot-grid">
+      <div class="swot-cell s">
+        <div class="swot-label">S</div>
+        <div class="swot-sublabel">Сильные стороны</div>
+        <div class="swot-item"><div class="swot-icon">✓</div>30 лет на рынке — один из старейших институтов имиджа в России</div>
+        <div class="swot-item"><div class="swot-icon">✓</div>Государственный диплом МГУКИ — уникальное преимущество, нет у конкурентов</div>
+        <div class="swot-item"><div class="swot-icon">✓</div>TV-преподаватели (Домашний, СТС, Россия) — доверие и авторитет</div>
+        <div class="swot-item"><div class="swot-icon">✓</div>Цена в 2.6× дешевле среднего по рынку (39 900 vs ~105 000 р.)</div>
+        <div class="swot-item"><div class="swot-icon">✓</div>Двойной формат (очно + онлайн) — охватывает всю Россию</div>
+        <div class="swot-item"><div class="swot-icon">✓</div>200+ выпускников в год — масштаб и репутация</div>
+      </div>
+      <div class="swot-cell w">
+        <div class="swot-label">W</div>
+        <div class="swot-sublabel">Слабые стороны</div>
+        <div class="swot-item"><div class="swot-icon">✗</div>Устаревший сайт — ошибки 404, плохо индексируется поисковиками</div>
+        <div class="swot-item"><div class="swot-icon">✗</div>Большие группы — студенты жалуются на недостаток внимания</div>
+        <div class="swot-item"><div class="swot-icon">✗</div>Слабое SMM-присутствие — нет активных страниц в соцсетях</div>
+        <div class="swot-item"><div class="swot-icon">✗</div>Непрозрачность цен — многие программы без указания стоимости</div>
+      </div>
+      <div class="swot-cell o">
+        <div class="swot-label">O</div>
+        <div class="swot-sublabel">Возможности</div>
+        <div class="swot-item"><div class="swot-icon">→</div>Рост рынка онлайн-образования в России</div>
+        <div class="swot-item"><div class="swot-icon">→</div>Государственный диплом как USP — усилить в маркетинге</div>
+        <div class="swot-item"><div class="swot-icon">→</div>Telegram-канал — не используется, большая потенциальная аудитория</div>
+        <div class="swot-item"><div class="swot-icon">→</div>B2B — корпоративное обучение (HR / Fashion / PR компании)</div>
+      </div>
+      <div class="swot-cell t">
+        <div class="swot-label">T</div>
+        <div class="swot-sublabel">Угрозы</div>
+        <div class="swot-item"><div class="swot-icon">!</div>Skillbox и Нетология — огромные рекламные бюджеты</div>
+        <div class="swot-item"><div class="swot-icon">!</div>Демпинг — ReStyle Studio продаёт со скидкой 50%</div>
+        <div class="swot-item"><div class="swot-icon">!</div>Негативные отзывы публично размещены на Zoon / Flamp</div>
+        <div class="swot-item"><div class="swot-icon">!</div>Рынок может переориентироваться на портфолио вместо дипломов</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== REVIEWS ===================== -->
+  <section id="reviews">
+    <div class="section-title">Отзывы клиентов</div>
+    <div class="section-desc">Анализ публичных отзывов на Zoon, Flamp, Edumarket, Bakalavr-Magistr</div>
+
+    <div class="reviews-grid">
+      <div class="review-card positive">
+        <div class="review-card-title">✓ Позитивные отзывы</div>
+        <div class="review-point">Высокий уровень образования, глубина программы</div>
+        <div class="review-point">Практикующие профессионалы в качестве преподавателей</div>
+        <div class="review-point">Чёткое объяснение профессии имиджмейкера «с нуля»</div>
+        <div class="review-point">Государственный диплом — ценится работодателями</div>
+        <div class="review-point">Помогает полностью сменить профессию</div>
+      </div>
+      <div class="review-card negative">
+        <div class="review-card-title">✗ Негативные отзывы</div>
+        <div class="review-point">Мало индивидуального внимания — слишком большие группы</div>
+        <div class="review-point">Некоторые преподаватели допускали некорректные высказывания</div>
+        <div class="review-point">Жалобы на сокращение учебных часов vs. обещанные</div>
+        <div class="review-point">Сложно получить ответ от администрации</div>
+      </div>
+    </div>
+
+    <div class="chart-card">
+      <div class="chart-title">Тональность отзывов</div>
+      <div class="chart-sub">Распределение публичных отзывов по тональности</div>
+      <div class="chart-wrap" style="height:220px">
+        <canvas id="reviewChart"></canvas>
+      </div>
+    </div>
+
+    <div class="divider"></div>
+    <div class="section-title" style="font-size:20px;margin-bottom:8px">Ключевые болевые точки</div>
+    <div class="info-grid">
+      <div class="info-item" style="border-color:rgba(34,197,94,0.25)"><div class="info-key">Что ценят</div><div class="info-val">Государственный диплом, опытные преподаватели, гибкая оплата</div></div>
+      <div class="info-item" style="border-color:rgba(239,68,68,0.25)"><div class="info-key">Что критикуют</div><div class="info-val">Большие группы, слабая индивидуализация</div></div>
+      <div class="info-item" style="border-color:rgba(245,158,11,0.25)"><div class="info-key">Риск для репутации</div><div class="info-val">Публичные негативные отзывы на агрегаторах без ответов</div></div>
+      <div class="info-item" style="border-color:rgba(124,58,237,0.25)"><div class="info-key">Потенциал</div><div class="info-val">Видео-отзывы выпускников — самый конверсионный контент</div></div>
+    </div>
+  </section>
+
+  <!-- ===================== RECOMMENDATIONS ===================== -->
+  <section id="recs">
+    <div class="section-title">Рекомендации</div>
+    <div class="section-desc">Приоритизированные действия для роста и укрепления позиций</div>
+
+    <div class="recs-list">
+      <div class="rec-item">
+        <div class="rec-priority priority-high">ВЫС</div>
+        <div class="rec-content">
+          <div class="rec-title">Продвигать государственный диплом как главное USP</div>
+          <div class="rec-desc">Ни один конкурент не даёт диплом государственного образца МГУКИ. Это должно быть в каждом объявлении, на главной странице и в рекламных кампаниях.</div>
+        </div>
+        <span class="badge badge-red">Высокий</span>
+      </div>
+      <div class="rec-item">
+        <div class="rec-priority priority-high">ВЫС</div>
+        <div class="rec-content">
+          <div class="rec-title">Активизировать присутствие в ВКонтакте и Telegram</div>
+          <div class="rec-desc">Целевая аудитория (женщины 25–45) активна в этих каналах. Конкуренты уже там. Регулярный контент о стиле, имидже, кейсах выпускников.</div>
+        </div>
+        <span class="badge badge-red">Высокий</span>
+      </div>
+      <div class="rec-item">
+        <div class="rec-priority priority-high">ВЫС</div>
+        <div class="rec-content">
+          <div class="rec-title">Исправить технические проблемы сайта</div>
+          <div class="rec-desc">Множество страниц возвращают ошибку 404. SPA-сайт плохо индексируется. Каждая недоступная страница — потерянный потенциальный студент.</div>
+        </div>
+        <span class="badge badge-red">Высокий</span>
+      </div>
+      <div class="rec-item">
+        <div class="rec-priority priority-mid">СРД</div>
+        <div class="rec-content">
+          <div class="rec-title">Работать с негативными отзывами публично</div>
+          <div class="rec-desc">Отвечать на каждый отзыв на Zoon / Flamp / Edumarket. Публичный ответ повышает доверие даже к негативным комментариям.</div>
+        </div>
+        <span class="badge badge-amber">Средний</span>
+      </div>
+      <div class="rec-item">
+        <div class="rec-priority priority-mid">СРД</div>
+        <div class="rec-content">
+          <div class="rec-title">Создать систему видео-отзывов от успешных выпускников</div>
+          <div class="rec-desc">Истории трансформации карьеры — самый конверсионный контент для образовательных услуг. 200+ выпускников в год = огромный потенциал.</div>
+        </div>
+        <span class="badge badge-amber">Средний</span>
+      </div>
+      <div class="rec-item">
+        <div class="rec-priority priority-mid">СРД</div>
+        <div class="rec-content">
+          <div class="rec-title">Запустить таргетированную рекламу ВКонтакте / myTarget</div>
+          <div class="rec-desc">Точная аудитория: женщины 25–45, интересующиеся модой, стилем, сменой профессии. Низкий CPL по сравнению с Яндексом.</div>
+        </div>
+        <span class="badge badge-amber">Средний</span>
+      </div>
+      <div class="rec-item">
+        <div class="rec-priority priority-low">НЗК</div>
+        <div class="rec-content">
+          <div class="rec-title">Разработать B2B-программы для корпоративных клиентов</div>
+          <div class="rec-desc">Корпоративное обучение для HR / Fashion / PR компаний. Новый канал продаж без конкуренции с онлайн-школами.</div>
+        </div>
+        <span class="badge badge-violet">Низкий</span>
+      </div>
+      <div class="rec-item">
+        <div class="rec-priority priority-low">НЗК</div>
+        <div class="rec-content">
+          <div class="rec-title">Запустить реферальную программу для выпускников</div>
+          <div class="rec-desc">200+ выпускников в год — мощный канал сарафанного маркетинга. Скидка за приведённого студента окупится быстро.</div>
+        </div>
+        <span class="badge badge-violet">Низкий</span>
+      </div>
+    </div>
+  </section>
+
+</div>
+
+<script>
+// Navigation
+function show(id, btn) {
+  document.querySelectorAll('section').forEach(s => s.classList.remove('active'));
+  document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+  btn.classList.add('active');
+
+  // init charts when needed
+  if (id === 'overview') { initPriceChart(); initRadarChart(); }
+  if (id === 'competitors') { initPriceChartFull(); }
+  if (id === 'marketing') { initRadarChartFull(); }
+  if (id === 'reviews') { initReviewChart(); }
+}
+
+// Chart defaults
+Chart.defaults.color = '#7a7568';
+Chart.defaults.font.family = "'DM Sans', sans-serif";
+
+const GOLD = '#c9a84c';
+const GOLD_LIGHT = '#e8c97a';
+const VIOLET = '#7c3aed';
+const VIOLET_LIGHT = '#a78bfa';
+
+// Price Chart (overview)
+let priceChartInst = null;
+function initPriceChart() {
+  if (priceChartInst) return;
+  const ctx = document.getElementById('priceChart');
+  if (!ctx) return;
+  priceChartInst = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels: ['Art & Image', 'Нетология', 'ReStyle', 'Fashion Factory', 'Skillbox'],
+      datasets: [{
+        data: [39900, 80900, 113900, 140800, 147188],
+        backgroundColor: [GOLD + 'CC', VIOLET + '99', VIOLET + '99', VIOLET + '99', VIOLET + '99'],
+        borderColor: [GOLD, VIOLET_LIGHT, VIOLET_LIGHT, VIOLET_LIGHT, VIOLET_LIGHT],
+        borderWidth: 1,
+        borderRadius: 6,
+      }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false }, tooltip: {
+        callbacks: { label: ctx => ' ' + ctx.parsed.y.toLocaleString('ru') + ' р.' }
+      }},
+      scales: {
+        x: { grid: { color: 'rgba(201,168,76,0.06)' }, ticks: { font: { size: 11 } } },
+        y: { grid: { color: 'rgba(201,168,76,0.06)' }, ticks: {
+          callback: v => (v/1000) + 'к р.',
+          font: { size: 11 }
+        }}
+      }
+    }
+  });
+}
+
+// Radar Chart (overview)
+let radarInst = null;
+function initRadarChart() {
+  if (radarInst) return;
+  const ctx = document.getElementById('radarChart');
+  if (!ctx) return;
+  radarInst = new Chart(ctx, {
+    type: 'radar',
+    data: {
+      labels: ['SEO', 'Яндекс.Директ', 'Агрегаторы', 'CRM-воронка', 'TV/PR', 'Контент', 'Email', 'SMM'],
+      datasets: [{
+        label: 'Art & Image',
+        data: [90, 60, 85, 90, 80, 75, 55, 20],
+        backgroundColor: GOLD + '20',
+        borderColor: GOLD,
+        pointBackgroundColor: GOLD,
+        pointRadius: 4,
+        borderWidth: 2,
+      }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        r: {
+          grid: { color: 'rgba(201,168,76,0.12)' },
+          angleLines: { color: 'rgba(201,168,76,0.1)' },
+          pointLabels: { font: { size: 11 }, color: '#7a7568' },
+          ticks: { display: false },
+          min: 0, max: 100,
+        }
+      }
+    }
+  });
+}
+
+// Price Chart Full
+let priceFullInst = null;
+function initPriceChartFull() {
+  if (priceFullInst) return;
+  const ctx = document.getElementById('priceChartFull');
+  if (!ctx) return;
+  priceFullInst = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels: ['Art & Image\n(★)', 'Нетология', 'ReStyle\nStudio', 'Fashion\nFactory', 'Skillbox'],
+      datasets: [{
+        label: 'Базовая цена (руб)',
+        data: [39900, 80900, 113900, 140800, 147188],
+        backgroundColor: [GOLD + 'CC', VIOLET + '88', VIOLET + '88', VIOLET + '88', VIOLET + '88'],
+        borderColor: [GOLD, VIOLET_LIGHT, VIOLET_LIGHT, VIOLET_LIGHT, VIOLET_LIGHT],
+        borderWidth: 1.5,
+        borderRadius: 8,
+      }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: { callbacks: { label: ctx => ' ' + ctx.parsed.y.toLocaleString('ru') + ' руб.' } }
+      },
+      scales: {
+        x: { grid: { color: 'rgba(201,168,76,0.06)' }, ticks: { font: { size: 11 } } },
+        y: { grid: { color: 'rgba(201,168,76,0.06)' }, ticks: {
+          callback: v => (v/1000) + 'тр.',
+          font: { size: 11 }
+        }}
+      }
+    }
+  });
+}
+
+// Radar Full
+let radarFullInst = null;
+function initRadarChartFull() {
+  if (radarFullInst) return;
+  const ctx = document.getElementById('radarChartFull');
+  if (!ctx) return;
+  radarFullInst = new Chart(ctx, {
+    type: 'radar',
+    data: {
+      labels: ['SEO', 'Яндекс.Директ', 'Агрегаторы\nобразования', 'CRM воронка', 'TV / PR', 'Контент\n(видео)', 'Email\nмаркетинг', 'SMM\nВКонтакте'],
+      datasets: [{
+        label: 'Эффективность',
+        data: [90, 60, 85, 90, 80, 75, 55, 20],
+        backgroundColor: GOLD + '18',
+        borderColor: GOLD,
+        pointBackgroundColor: GOLD,
+        pointRadius: 5,
+        borderWidth: 2,
+        fill: true,
+      }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        r: {
+          grid: { color: 'rgba(201,168,76,0.1)' },
+          angleLines: { color: 'rgba(201,168,76,0.08)' },
+          pointLabels: { font: { size: 11 }, color: '#9a9080' },
+          ticks: { display: false, stepSize: 25 },
+          min: 0, max: 100,
+        }
+      }
+    }
+  });
+}
+
+// Review Chart
+let reviewInst = null;
+function initReviewChart() {
+  if (reviewInst) return;
+  const ctx = document.getElementById('reviewChart');
+  if (!ctx) return;
+  reviewInst = new Chart(ctx, {
+    type: 'doughnut',
+    data: {
+      labels: ['Позитивные', 'Смешанные', 'Негативные'],
+      datasets: [{
+        data: [45, 30, 25],
+        backgroundColor: ['rgba(34,197,94,0.7)', 'rgba(245,158,11,0.7)', 'rgba(239,68,68,0.7)'],
+        borderColor: ['#22c55e', '#f59e0b', '#ef4444'],
+        borderWidth: 1.5,
+        hoverOffset: 8,
+      }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: {
+        legend: {
+          position: 'right',
+          labels: { color: '#9a9080', font: { size: 12 }, padding: 16, usePointStyle: true }
+        },
+        tooltip: { callbacks: { label: ctx => ' ' + ctx.label + ': ' + ctx.parsed + '%' } }
+      },
+      cutout: '65%',
+    }
+  });
+}
+
+// init default charts
+document.addEventListener('DOMContentLoaded', () => {
+  initPriceChart();
+  initRadarChart();
+});
+</script>
+</body>
+</html>
